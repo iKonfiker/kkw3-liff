@@ -78,22 +78,43 @@ async function call(action, extra) {
 function fail(e) { show(h('div', { class: 'card' }, h('p', { class: 'err' }, String(e.message || e)),
   h('button', { class: 'btn', on: { click: () => location.reload() } }, 'ลองใหม่'))); }
 
+const CACHE_KEY = 'kkw3-report';
+const cached = () => { try { return JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch (e) { return null; } };
+
 async function start() {
   if (!C.LIFF_ID || !C.GATEWAY_URL) return show(h('div', { class: 'card center' }, 'ระบบยังตั้งค่าไม่ครบ (LIFF ID / Gateway)'));
+  show(h('div', { class: 'center muted' }, 'กำลังเปิด…'));
   await liff.init({ liffId: C.LIFF_ID });
   if (!liff.isLoggedIn()) return liff.login({ redirectUri: location.href });
-  const me = await call('me');
   const page = new URLSearchParams(location.search).get('page') || 'report';
+  // ระหว่างรอข้อมูลใหม่ แสดงข้อมูลล่าสุดที่เคยโหลดไว้ในเครื่องก่อน
+  const old = page === 'report' && cached();
+  if (old) { state.report = old; state.stale = true; renderReport(); }
+  else show(h('div', { class: 'center muted' }, 'กำลังโหลดข้อมูล…'));
+  const boot = await call('boot');
+  const me = boot.me;
+  if (me.status !== 'approved') localStorage.removeItem(CACHE_KEY);
   if (me.status === 'blocked') return show(h('div', { class: 'card center' }, 'บัญชีนี้ถูกระงับการใช้งาน'));
-  if (me.status !== 'approved') return registerPage(me);
+  if (me.status !== 'approved') return registerPage(me, boot.rooms);
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(boot.report)); } catch (e) { /* เต็มก็ไม่เป็นไร */ }
   if (page === 'checkin') return show(h('div', { class: 'card center' }, h('h2', {}, 'เช็คชื่อ'),
     h('p', {}, 'หน้าเช็คชื่อในไลน์กำลังมา — ระหว่างนี้ใช้ฟอร์มเดิมของห้องไปก่อนครับ')));
-  return reportPage();
+  state.report = boot.report; state.stale = false;
+  if (state.view !== 'room') renderReport(); // ถ้าครูแตะเข้าห้องไปแล้ว ไม่ดึงกลับ
+}
+
+async function refresh(btn) {
+  btn.disabled = true; btn.textContent = 'กำลังอัปเดต…';
+  const boot = await call('boot');
+  if (boot.me.status !== 'approved') return location.reload();
+  state.report = boot.report; state.stale = false;
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(boot.report)); } catch (e) { /* */ }
+  renderReport();
 }
 
 /* ---------- ลงทะเบียน ---------- */
-async function registerPage(me) {
-  const rooms = await call('roomChoices');
+async function registerPage(me, rooms) {
+  rooms = rooms || await call('roomChoices');
   const name = h('input', { value: me.name || '', placeholder: 'เช่น นายสมชาย ใจดี', autocomplete: 'name' });
   const boxes = rooms.map(r => h('label', { class: 'chip' }, h('input', { type: 'checkbox', value: r.roomId }), r.nameTh));
   const msg = h('p', { class: 'muted' });
@@ -112,29 +133,30 @@ async function registerPage(me) {
 }
 
 /* ---------- รายงาน ---------- */
-let state = { tab: 'today', rooms: [] };
-async function reportPage() {
-  show(h('div', { class: 'center muted' }, 'กำลังโหลด…'));
-  const [home, rows] = await Promise.all([call('home'), call('today')]);
-  state.rooms = rows;
-  const att = home.modules.find(m => m.id === 'attendance');
-  const s = att.summary;
+let state = { tab: 'today', report: null, stale: false };
+function renderReport() {
+  state.view = 'report';
+  const rep = state.report, s = rep.summary;
   const tabs = h('div', { class: 'tabs' },
-    [['today', 'วันนี้'], ['pdf', 'PDF รายเดือน']].map(([k, t]) => h('button', { class: 'btn' + (state.tab === k ? ' on' : ''), on: { click: () => { state.tab = k; reportPage().catch(fail); } } }, t)));
-  if (state.tab === 'pdf') return show(tabs, await pdfCard());
+    [['today', 'วันนี้'], ['pdf', 'PDF รายเดือน']].map(([k, t]) => h('button', { class: 'btn' + (state.tab === k ? ' on' : ''), on: { click: () => { state.tab = k; renderReport(); } } }, t)));
+  if (state.tab === 'pdf') return pdfCard().then(c => show(tabs, c)).catch(fail);
+  const upd = h('button', { class: 'btn', on: { click: e => refresh(e.target).catch(fail) } }, 'อัปเดต');
   show(tabs,
+    h('div', { class: 'muted', style: 'display:flex;justify-content:space-between;align-items:center;margin:0 4px 10px' },
+      state.stale ? 'ข้อมูลล่าสุดที่เคยโหลด · กำลังอัปเดต…' : 'ข้อมูลวันที่ ' + rep.date, state.stale ? null : upd),
     h('div', { class: 'card' }, h('h2', {}, 'แจ้งเตือน'),
-      att.alerts.length ? att.alerts.map(a => h('div', { class: 'alert ' + a.level }, a.text)) : h('div', { class: 'ok' }, 'ทุกอย่างเรียบร้อย')),
+      rep.alerts.length ? rep.alerts.map(a => h('div', { class: 'alert ' + a.level }, a.text)) : h('div', { class: 'ok' }, 'ทุกอย่างเรียบร้อย')),
     h('div', { class: 'card' }, h('h2', {}, 'วันนี้ · เช็คชื่อแล้ว ' + s.done + '/' + s.rooms + ' ห้อง'),
       h('div', { class: 'counts' }, STATUSES.map(st => h('div', { class: 'count s-' + st }, h('b', {}, String(s.counts[st] || 0)), st)))),
     h('div', { class: 'card rooms' }, h('h2', {}, 'รายห้อง (แตะเพื่อดูรายชื่อ)'),
-      rows.map(r => h('div', { class: 'r', on: { click: () => roomPage(r).catch(fail) } },
+      rep.rows.map(r => h('div', { class: 'r', on: { click: () => roomPage(r).catch(fail) } },
         h('span', {}, r.nameTh || r.roomId),
         r.submitted ? h('span', { class: 'muted' }, 'ขาด ' + r.counts['ขาด'] + ' · ลา ' + r.counts['ลา'] + ' · สาย ' + r.counts['สาย'])
           : h('span', { class: 'tag s-ขาด' }, 'ยังไม่เช็คชื่อ')))));
 }
 
 async function roomPage(r) {
+  state.view = 'room';
   const date = h('input', { type: 'date', value: today() });
   const body = h('div');
   const load = async () => {
@@ -145,7 +167,7 @@ async function roomPage(r) {
       : h('p', { class: 'muted' }, 'ยังไม่มีการเช็คชื่อวันนี้'));
   };
   date.addEventListener('change', () => load().catch(fail));
-  show(h('button', { class: 'btn', on: { click: () => reportPage().catch(fail) } }, '‹ กลับ'),
+  show(h('button', { class: 'btn', on: { click: () => renderReport() } }, '‹ กลับ'),
     h('div', { class: 'card' }, h('h2', {}, r.nameTh || r.roomId), h('label', {}, 'วันที่'), date, body));
   await load();
 }
@@ -158,7 +180,7 @@ async function pdfCard() {
     list.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลด…'));
     const files = await call('pdfs', { args: { month: month.value } });
     const byRoom = Object.fromEntries(files.map(f => [f.roomId, f]));
-    list.replaceChildren(...state.rooms.map(r => h('div', { class: 'r' }, h('span', {}, r.nameTh || r.roomId),
+    list.replaceChildren(...state.report.rows.map(r => h('div', { class: 'r' }, h('span', {}, r.nameTh || r.roomId),
       byRoom[r.roomId] ? h('button', { class: 'btn', on: { click: e => openPdf(e.target, month.value, r.roomId) } }, 'เปิด PDF')
         : h('span', { class: 'muted' }, 'ยังไม่มี'))));
   };
