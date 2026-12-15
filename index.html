@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KKW3 Student Report</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --primary:#1E40AF; --secondary:#3B82F6; --bg:#EFF6FF; --fg:#0F172A; --muted:#64748B; --line:#DBEAFE; --card:#fff;
+    --ma:#16A34A; --ma-bg:#DCFCE7; --sai:#CA8A04; --sai-bg:#FEF9C3; --la:#2563EB; --la-bg:#DBEAFE; --khad:#DC2626; --khad-bg:#FEE2E2; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Noto Sans Thai', system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 15px; }
+  header { background: var(--primary); color: #fff; padding: 14px 16px; position: sticky; top: 0; z-index: 2; }
+  header b { font-size: 17px; } header small { display: block; opacity: .8; font-size: 12px; }
+  main { padding: 14px; max-width: 640px; margin: 0 auto; }
+  .card { background: var(--card); border-radius: 14px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+  h2 { font-size: 16px; margin: 4px 0 10px; color: var(--primary); }
+  .muted { color: var(--muted); font-size: 13px; }
+  .err { color: var(--khad); }
+  label { display: block; font-weight: 500; margin: 10px 0 4px; }
+  input, select { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--line);
+    background: #fff; color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: var(--primary); color: #fff; border-color: var(--primary); width: 100%; margin-top: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; font-weight: 400; margin: 0; }
+  .chip input { width: auto; }
+  .alert { padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; font-size: 14px; }
+  .alert.red { background: var(--khad-bg); color: #991B1B; } .alert.amber { background: var(--sai-bg); color: #854D0E; }
+  .ok { background: var(--ma-bg); color: #166534; padding: 10px 12px; border-radius: 10px; }
+  .counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
+  .count { border-radius: 10px; padding: 8px 0; } .count b { display: block; font-size: 20px; }
+  .s-มา { background: var(--ma-bg); color: var(--ma); } .s-สาย { background: var(--sai-bg); color: var(--sai); }
+  .s-ลา { background: var(--la-bg); color: var(--la); } .s-ขาด { background: var(--khad-bg); color: var(--khad); }
+  .rooms .r { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .rooms .r:last-child { border: 0; }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: left; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tabs button { flex: 1; } .tabs button.on { background: var(--primary); color: #fff; }
+  .center { text-align: center; padding: 40px 10px; }
+</style>
+</head>
+<body>
+<header><b>KKW3 Student Report</b><small id="school"></small></header>
+<main id="app"><div class="center muted">กำลังเปิด…</div></main>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<script src="config.js"></script>
+<script>
+const C = window.KKW3;
+const $app = document.getElementById('app');
+document.getElementById('school').textContent = C.SCHOOL;
+
+/** สร้าง element โดยไม่ใช้ innerHTML */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'on') for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+    else if (k in el && k !== 'list') el[k] = v; else el.setAttribute(k, v);
+  }
+  for (const c of kids.flat(Infinity)) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : String(c));
+  return el;
+}
+const show = (...kids) => $app.replaceChildren(...kids.flat(Infinity).filter(Boolean));
+const STATUSES = ['มา', 'สาย', 'ลา', 'ขาด'];
+const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+
+async function call(action, extra) {
+  const res = await fetch(C.GATEWAY_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(Object.assign({ action, idToken: liff.getIDToken() }, extra || {})) });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error || 'ผิดพลาด');
+  return j.data;
+}
+function fail(e) { show(h('div', { class: 'card' }, h('p', { class: 'err' }, String(e.message || e)),
+  h('button', { class: 'btn', on: { click: () => location.reload() } }, 'ลองใหม่'))); }
+
+async function start() {
+  if (!C.LIFF_ID || !C.GATEWAY_URL) return show(h('div', { class: 'card center' }, 'ระบบยังตั้งค่าไม่ครบ (LIFF ID / Gateway)'));
+  await liff.init({ liffId: C.LIFF_ID });
+  if (!liff.isLoggedIn()) return liff.login({ redirectUri: location.href });
+  const me = await call('me');
+  const page = new URLSearchParams(location.search).get('page') || 'report';
+  if (me.status === 'blocked') return show(h('div', { class: 'card center' }, 'บัญชีนี้ถูกระงับการใช้งาน'));
+  if (me.status !== 'approved') return registerPage(me);
+  if (page === 'checkin') return show(h('div', { class: 'card center' }, h('h2', {}, 'เช็คชื่อ'),
+    h('p', {}, 'หน้าเช็คชื่อในไลน์กำลังมา — ระหว่างนี้ใช้ฟอร์มเดิมของห้องไปก่อนครับ')));
+  return reportPage();
+}
+
+/* ---------- ลงทะเบียน ---------- */
+async function registerPage(me) {
+  const rooms = await call('roomChoices');
+  const name = h('input', { value: me.name || '', placeholder: 'เช่น นายสมชาย ใจดี', autocomplete: 'name' });
+  const boxes = rooms.map(r => h('label', { class: 'chip' }, h('input', { type: 'checkbox', value: r.roomId }), r.nameTh));
+  const msg = h('p', { class: 'muted' });
+  const btn = h('button', { class: 'btn primary', on: { click: async () => {
+    btn.disabled = true; msg.textContent = 'กำลังส่ง…';
+    try {
+      await call('register', { name: name.value, roomIds: boxes.map(b => b.firstChild).filter(i => i.checked).map(i => i.value) });
+      show(h('div', { class: 'card center' }, h('h2', {}, 'ส่งคำขอแล้ว'), h('p', {}, 'รอผู้ดูแลระบบอนุมัติ เมื่ออนุมัติแล้วเมนูในไลน์จะเปลี่ยนให้เอง'),
+        h('button', { class: 'btn', on: { click: () => liff.closeWindow() } }, 'ปิดหน้านี้')));
+    } catch (e) { msg.className = 'err'; msg.textContent = e.message; btn.disabled = false; }
+  } } }, me.status === 'pending' && me.name ? 'แก้ไขคำขอ' : 'ส่งคำขอใช้งาน');
+  show(h('div', { class: 'card' }, h('h2', {}, 'ลงทะเบียนครู'),
+    me.status === 'pending' && me.name ? h('p', { class: 'ok' }, 'ส่งคำขอไว้แล้ว กำลังรออนุมัติ') : h('p', { class: 'muted' }, 'สำหรับครูเท่านั้น ผู้ดูแลระบบจะตรวจสอบก่อนอนุมัติ'),
+    h('label', {}, 'ชื่อ-นามสกุล'), name,
+    h('label', {}, 'ห้องที่เป็นครูที่ปรึกษา (ถ้ามี)'), h('div', { class: 'chips' }, boxes), btn, msg));
+}
+
+/* ---------- รายงาน ---------- */
+let state = { tab: 'today', rooms: [] };
+async function reportPage() {
+  show(h('div', { class: 'center muted' }, 'กำลังโหลด…'));
+  const [home, rows] = await Promise.all([call('home'), call('today')]);
+  state.rooms = rows;
+  const att = home.modules.find(m => m.id === 'attendance');
+  const s = att.summary;
+  const tabs = h('div', { class: 'tabs' },
+    [['today', 'วันนี้'], ['pdf', 'PDF รายเดือน']].map(([k, t]) => h('button', { class: 'btn' + (state.tab === k ? ' on' : ''), on: { click: () => { state.tab = k; reportPage().catch(fail); } } }, t)));
+  if (state.tab === 'pdf') return show(tabs, await pdfCard());
+  show(tabs,
+    h('div', { class: 'card' }, h('h2', {}, 'แจ้งเตือน'),
+      att.alerts.length ? att.alerts.map(a => h('div', { class: 'alert ' + a.level }, a.text)) : h('div', { class: 'ok' }, 'ทุกอย่างเรียบร้อย')),
+    h('div', { class: 'card' }, h('h2', {}, 'วันนี้ · เช็คชื่อแล้ว ' + s.done + '/' + s.rooms + ' ห้อง'),
+      h('div', { class: 'counts' }, STATUSES.map(st => h('div', { class: 'count s-' + st }, h('b', {}, String(s.counts[st] || 0)), st)))),
+    h('div', { class: 'card rooms' }, h('h2', {}, 'รายห้อง (แตะเพื่อดูรายชื่อ)'),
+      rows.map(r => h('div', { class: 'r', on: { click: () => roomPage(r).catch(fail) } },
+        h('span', {}, r.nameTh || r.roomId),
+        r.submitted ? h('span', { class: 'muted' }, 'ขาด ' + r.counts['ขาด'] + ' · ลา ' + r.counts['ลา'] + ' · สาย ' + r.counts['สาย'])
+          : h('span', { class: 'tag s-ขาด' }, 'ยังไม่เช็คชื่อ')))));
+}
+
+async function roomPage(r) {
+  const date = h('input', { type: 'date', value: today() });
+  const body = h('div');
+  const load = async () => {
+    body.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลด…'));
+    const d = await call('day', { args: { roomId: r.roomId, date: date.value } });
+    body.replaceChildren(d.rows.length ? h('table', {}, h('tr', {}, h('th', {}, 'เลขที่'), h('th', {}, 'ชื่อ'), h('th', {}, 'สถานะ')),
+      d.rows.map(x => h('tr', {}, h('td', {}, String(x.number)), h('td', {}, x.name), h('td', {}, h('span', { class: 'tag s-' + x.status }, x.status)))))
+      : h('p', { class: 'muted' }, 'ยังไม่มีการเช็คชื่อวันนี้'));
+  };
+  date.addEventListener('change', () => load().catch(fail));
+  show(h('button', { class: 'btn', on: { click: () => reportPage().catch(fail) } }, '‹ กลับ'),
+    h('div', { class: 'card' }, h('h2', {}, r.nameTh || r.roomId), h('label', {}, 'วันที่'), date, body));
+  await load();
+}
+
+async function pdfCard() {
+  const d = new Date(Date.now() + 7 * 3600e3); d.setUTCMonth(d.getUTCMonth() - 1);
+  const month = h('input', { type: 'month', value: d.toISOString().slice(0, 7) });
+  const list = h('div', { class: 'rooms' });
+  const load = async () => {
+    list.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลด…'));
+    const files = await call('pdfs', { args: { month: month.value } });
+    const byRoom = Object.fromEntries(files.map(f => [f.roomId, f]));
+    list.replaceChildren(...state.rooms.map(r => h('div', { class: 'r' }, h('span', {}, r.nameTh || r.roomId),
+      byRoom[r.roomId] ? h('button', { class: 'btn', on: { click: e => openPdf(e.target, month.value, r.roomId) } }, 'เปิด PDF')
+        : h('span', { class: 'muted' }, 'ยังไม่มี'))));
+  };
+  month.addEventListener('change', () => load().catch(fail));
+  load().catch(fail);
+  return h('div', { class: 'card' }, h('h2', {}, 'PDF รายงานรายเดือน'), h('label', {}, 'เดือน'), month, list);
+}
+
+async function openPdf(btn, month, roomId) {
+  btn.disabled = true; const t = btn.textContent; btn.textContent = 'กำลังโหลด…';
+  try {
+    const f = await call('pdf', { month, roomId });
+    const bytes = Uint8Array.from(atob(f.base64), c => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const a = h('a', { href: url, download: f.name }); document.body.append(a); a.click(); a.remove();
+  } catch (e) { alert(e.message); }
+  btn.disabled = false; btn.textContent = t;
+}
+
+start().catch(fail);
+</script>
+</body>
+</html>
