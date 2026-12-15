@@ -41,11 +41,12 @@
   .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
   .tabs button { flex: 1; } .tabs button.on { background: var(--primary); color: #fff; }
   .center { text-align: center; padding: 40px 10px; }
+h1.page{font-size:20px;margin:4px 4px 2px;color:#1E40AF}
 </style>
 </head>
 <body>
 <header><b>KKW3 Student Report</b><small id="school"></small></header>
-<main id="app" data-v="4"><div class="center muted">กำลังเปิด…</div></main>
+<main id="app" data-v="5"><div class="center muted">กำลังเปิด…</div></main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="config.js"></script>
 <script>
@@ -86,10 +87,12 @@ async function start() {
   show(h('div', { class: 'center muted' }, 'กำลังเปิด…'));
   await liff.init({ liffId: C.LIFF_ID });
   if (!liff.isLoggedIn()) return liff.login({ redirectUri: location.href });
-  const page = new URLSearchParams(location.search).get('page') || 'report';
+  let page = new URLSearchParams(location.search).get('page') || 'today';
+  if (page === 'report') page = 'today'; // ลิงก์เมนูเก่า
+  state.page = page;
   // ระหว่างรอข้อมูลใหม่ แสดงข้อมูลล่าสุดที่เคยโหลดไว้ในเครื่องก่อน
-  const old = page === 'report' && cached();
-  if (old) { state.report = old; state.stale = true; renderReport(); }
+  const old = page !== 'checkin' && cached();
+  if (old) { state.report = old; state.stale = true; renderPage(); }
   else show(h('div', { class: 'center muted' }, 'กำลังโหลดข้อมูล…'));
   const boot = await call('boot');
   const me = boot.me;
@@ -100,16 +103,16 @@ async function start() {
   if (page === 'checkin') return show(h('div', { class: 'card center' }, h('h2', {}, 'เช็คชื่อ'),
     h('p', {}, 'หน้าเช็คชื่อในไลน์กำลังมา — ระหว่างนี้ใช้ฟอร์มเดิมของห้องไปก่อนครับ')));
   state.report = boot.report; state.stale = false;
-  if (state.view !== 'room') renderReport(); // ถ้าครูแตะเข้าห้องไปแล้ว ไม่ดึงกลับ
+  if (state.view !== 'room') renderPage(); // ถ้าครูแตะเข้าห้องไปแล้ว ไม่ดึงกลับ
 }
 
 async function refresh(btn) {
   btn.disabled = true; btn.textContent = 'กำลังอัปเดต…';
   const boot = await call('boot', { fresh: true });
   if (boot.me.status !== 'approved') return location.reload();
-  state.report = boot.report; state.stale = false;
+  state.report = boot.report; state.stale = false; state.hist = {};
   try { localStorage.setItem(CACHE_KEY, JSON.stringify(boot.report)); } catch (e) { /* */ }
-  renderReport();
+  renderPage();
 }
 
 /* ---------- ลงทะเบียน ---------- */
@@ -132,57 +135,80 @@ async function registerPage(me, rooms) {
     h('label', {}, 'ห้องที่เป็นครูที่ปรึกษา (ถ้ามี)'), h('div', { class: 'chips' }, boxes), btn, msg));
 }
 
-/* ---------- รายงาน ---------- */
-let state = { tab: 'today', report: null, stale: false };
-function renderReport() {
-  state.view = 'report';
-  const rep = state.report, s = rep.summary;
-  const tabs = h('div', { class: 'tabs' },
-    [['today', 'วันนี้'], ['pdf', 'PDF รายเดือน']].map(([k, t]) => h('button', { class: 'btn' + (state.tab === k ? ' on' : ''), on: { click: () => { state.tab = k; renderReport(); } } }, t)));
-  if (state.tab === 'pdf') return pdfCard().then(c => show(tabs, c)).catch(fail);
-  const upd = h('button', { class: 'btn', on: { click: e => refresh(e.target).catch(fail) } }, 'อัปเดต');
-  show(tabs,
-    h('div', { class: 'muted', style: 'display:flex;justify-content:space-between;align-items:center;margin:0 4px 10px' },
-      state.stale ? 'ข้อมูลล่าสุดที่เคยโหลด · กำลังอัปเดต…' : 'ข้อมูล ' + rep.date + (rep.time ? ' เวลา ' + rep.time : ''), state.stale ? null : upd),
-    h('div', { class: 'card' }, h('h2', {}, 'แจ้งเตือน'),
-      rep.alerts.length ? rep.alerts.map(a => h('div', { class: 'alert ' + a.level }, a.text)) : h('div', { class: 'ok' }, 'ทุกอย่างเรียบร้อย')),
-    h('div', { class: 'card' }, h('h2', {}, 'วันนี้ · เช็คชื่อแล้ว ' + s.done + '/' + s.rooms + ' ห้อง'),
-      h('div', { class: 'counts' }, STATUSES.map(st => h('div', { class: 'count s-' + st }, h('b', {}, String(s.counts[st] || 0)), st)))),
-    h('div', { class: 'card rooms' }, h('h2', {}, 'รายห้อง (แตะเพื่อดูรายชื่อ)'),
-      rep.rows.map(r => h('div', { class: 'r', on: { click: () => roomPage(r).catch(fail) } },
-        h('span', {}, r.nameTh || r.roomId),
-        r.submitted ? h('span', { class: 'muted' }, 'ขาด ' + r.counts['ขาด'] + ' · ลา ' + r.counts['ลา'] + ' · สาย ' + r.counts['สาย'])
-          : h('span', { class: 'tag s-ขาด' }, 'ยังไม่เช็คชื่อ')))));
-}
+/* ---------- รายงานวันนี้ / ดูย้อนหลัง ---------- */
+let state = { page: 'today', report: null, stale: false, view: '', hist: {}, histDate: '' };
+const renderPage = () => (state.page === 'history' ? renderHistory() : renderToday());
 
-// ปุ่มย้อนกลับของมือถือ/ไลน์: กลับหน้ารายงานทันทีโดยไม่โหลดหน้าใหม่
-window.addEventListener('popstate', () => { if (state.report && state.view === 'room') renderReport(); });
+// ปุ่มย้อนกลับของมือถือ/ไลน์: กลับหน้าหลักทันทีโดยไม่โหลดหน้าใหม่
+window.addEventListener('popstate', () => { if (state.report && state.view === 'room') renderPage(); });
 
-const dayCache = {}; // roomId|date → รายชื่อ (จำไว้ระหว่างเปิดหน้านี้)
+const statusLine = rep => h('div', { class: 'muted', style: 'display:flex;justify-content:space-between;align-items:center;margin:0 4px 10px' },
+  state.stale ? 'ข้อมูลล่าสุดที่เคยโหลด · กำลังอัปเดต…' : 'ข้อมูล ' + rep.date + (rep.time ? ' เวลา ' + rep.time : ''),
+  state.stale ? null : h('button', { class: 'btn', on: { click: e => refresh(e.target).catch(fail) } }, 'อัปเดต'));
+
+const roomRows = (rows, onTap) => rows.map(r => h('div', { class: 'r', on: { click: () => onTap(r) } },
+  h('span', {}, r.nameTh || r.roomId),
+  r.submitted ? h('span', { class: 'muted' }, 'ขาด ' + r.counts['ขาด'] + ' · ลา ' + r.counts['ลา'] + ' · สาย ' + r.counts['สาย'])
+    : h('span', { class: 'tag s-ขาด' }, 'ยังไม่เช็คชื่อ')));
+
 function dayTable(rows) {
-  return rows.length ? h('table', {}, h('tr', {}, h('th', {}, 'เลขที่'), h('th', {}, 'ชื่อ'), h('th', {}, 'สถานะ')),
+  return rows && rows.length ? h('table', {}, h('tr', {}, h('th', {}, 'เลขที่'), h('th', {}, 'ชื่อ'), h('th', {}, 'สถานะ')),
     rows.map(x => h('tr', {}, h('td', {}, String(x.number)), h('td', {}, x.name), h('td', {}, h('span', { class: 'tag s-' + x.status }, x.status)))))
     : h('p', { class: 'muted' }, 'ยังไม่มีการเช็คชื่อวันนี้');
 }
 
-async function roomPage(r) {
+function roomShell(r, subtitle, body) {
   state.view = 'room';
   history.pushState({ room: r.roomId }, '');
-  const date = h('input', { type: 'date', value: today() });
-  const body = h('div'), note = h('p', { class: 'muted' });
+  show(h('button', { class: 'btn', on: { click: () => history.back() } }, '‹ กลับ'),
+    h('div', { class: 'card' }, h('h2', {}, r.nameTh || r.roomId), h('p', { class: 'muted' }, subtitle), body));
+}
+
+/* รายงานวันนี้: วันนี้อย่างเดียว ไม่มีเลือกวัน ไม่มี PDF — รายชื่อทุกห้องมากับคำขอแรกแล้ว */
+function renderToday() {
+  state.view = 'main';
+  const rep = state.report, s = rep.summary;
+  show(h('h1', { class: 'page' }, 'รายงานวันนี้'), statusLine(rep),
+    h('div', { class: 'card' }, h('h2', {}, 'แจ้งเตือน'),
+      rep.alerts.length ? rep.alerts.map(a => h('div', { class: 'alert ' + a.level }, a.text)) : h('div', { class: 'ok' }, 'ทุกอย่างเรียบร้อย')),
+    h('div', { class: 'card' }, h('h2', {}, 'เช็คชื่อแล้ว ' + s.done + '/' + s.rooms + ' ห้อง'),
+      h('div', { class: 'counts' }, STATUSES.map(st => h('div', { class: 'count s-' + st }, h('b', {}, String(s.counts[st] || 0)), st)))),
+    h('div', { class: 'card rooms' }, h('h2', {}, 'รายห้อง (แตะเพื่อดูรายชื่อ)'),
+      roomRows(rep.rows, r => roomShell(r, 'วันนี้ ' + rep.date, dayTable((rep.days || {})[r.roomId])))));
+}
+
+/* ดูย้อนหลัง: เลือกวันที่ได้ (เริ่มที่วันนี้) + PDF รายเดือน */
+const dayCache = {}; // roomId|date → รายชื่อ (จำไว้ระหว่างเปิดหน้านี้)
+async function histRows(date) {
+  if (date === state.report.date) return state.report.rows;
+  if (!state.hist[date]) state.hist[date] = await call('today', { args: { date } });
+  return state.hist[date];
+}
+async function histRoom(r, date) {
+  const body = h('div', {}, h('p', { class: 'muted' }, 'กำลังโหลด…'));
+  roomShell(r, 'วันที่ ' + date, body);
+  const key = r.roomId + '|' + date;
+  let rows = date === state.report.date ? (state.report.days || {})[r.roomId] : dayCache[key];
+  if (!rows && r.submitted) rows = dayCache[key] = (await call('day', { args: { roomId: r.roomId, date } })).rows;
+  if (state.view === 'room') body.replaceChildren(dayTable(rows));
+}
+function renderHistory() {
+  state.view = 'main';
+  const date = h('input', { type: 'date', value: state.histDate || state.report.date, max: today() });
+  const list = h('div', {});
   const load = async () => {
-    const key = r.roomId + '|' + date.value, d0 = date.value;
-    if (dayCache[key]) { body.replaceChildren(dayTable(dayCache[key])); note.textContent = 'กำลังอัปเดต…'; }
-    else { body.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลด…')); note.textContent = ''; }
-    const d = await call('day', { args: { roomId: r.roomId, date: d0 } });
-    dayCache[key] = d.rows;
-    if (state.view !== 'room' || date.value !== d0) return; // ออกไปแล้ว/เปลี่ยนวันแล้ว
-    body.replaceChildren(dayTable(d.rows)); note.textContent = '';
+    const d = state.histDate = date.value;
+    if (!d) return;
+    list.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลด…'));
+    const rows = await histRows(d);
+    if (date.value === d) list.replaceChildren(...roomRows(rows, r => histRoom(r, d).catch(fail)));
   };
   date.addEventListener('change', () => load().catch(fail));
-  show(h('button', { class: 'btn', on: { click: () => history.back() } }, '‹ กลับ'),
-    h('div', { class: 'card' }, h('h2', {}, r.nameTh || r.roomId), h('label', {}, 'วันที่'), date, note, body));
-  await load();
+  const pdf = h('div', {}, h('p', { class: 'muted' }, 'กำลังโหลด…'));
+  show(h('h1', { class: 'page' }, 'ดูย้อนหลัง'), statusLine(state.report),
+    h('div', { class: 'card rooms' }, h('h2', {}, 'การเช็คชื่อรายวัน'), h('label', {}, 'วันที่'), date, list), pdf);
+  load().catch(fail);
+  pdfCard().then(c => pdf.replaceWith(c)).catch(fail);
 }
 
 async function pdfCard() {
@@ -198,7 +224,7 @@ async function pdfCard() {
         : h('span', { class: 'muted' }, 'ยังไม่มี'))));
   };
   month.addEventListener('change', () => load().catch(fail));
-  load().catch(fail);
+  await load();
   return h('div', { class: 'card' }, h('h2', {}, 'PDF รายงานรายเดือน'), h('label', {}, 'เดือน'), month, list);
 }
 
