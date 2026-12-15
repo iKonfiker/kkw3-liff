@@ -56,7 +56,7 @@ h1.page{font-size:20px;margin:4px 4px 2px;color:#1E40AF}
 </head>
 <body>
 <header><b>KKW3 Student Report</b><small id="school"></small></header>
-<main id="app" data-v="6"><div class="center muted">กำลังเปิด…</div></main>
+<main id="app" data-v="7"><div class="center muted">กำลังเปิด…</div></main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="config.js"></script>
 <script>
@@ -128,12 +128,13 @@ async function refresh(btn) {
 async function registerPage(me, rooms) {
   rooms = rooms || await call('roomChoices');
   const name = h('input', { value: me.name || '', placeholder: 'เช่น นายสมชาย ใจดี', autocomplete: 'name' });
-  const boxes = rooms.map(r => h('label', { class: 'chip' }, h('input', { type: 'checkbox', value: r.roomId }), r.nameTh));
+  const boxes = [{ roomId: '', nameTh: 'ไม่มี' }].concat(rooms).map(r => h('label', { class: 'chip' },
+    h('input', { type: 'radio', name: 'reg-room', value: r.roomId, checked: !r.roomId }), r.nameTh));
   const msg = h('p', { class: 'muted' });
   const btn = h('button', { class: 'btn primary', on: { click: async () => {
     btn.disabled = true; msg.textContent = 'กำลังส่ง…';
     try {
-      await call('register', { name: name.value, roomIds: boxes.map(b => b.firstChild).filter(i => i.checked).map(i => i.value) });
+      await call('register', { name: name.value, roomIds: boxes.map(b => b.firstChild).filter(i => i.checked && i.value).map(i => i.value) });
       show(h('div', { class: 'card center' }, h('h2', {}, 'ส่งคำขอแล้ว'), h('p', {}, 'รอผู้ดูแลระบบอนุมัติ เมื่ออนุมัติแล้วเมนูในไลน์จะเปลี่ยนให้เอง'),
         h('button', { class: 'btn', on: { click: () => liff.closeWindow() } }, 'ปิดหน้านี้')));
     } catch (e) { msg.className = 'err'; msg.textContent = e.message; btn.disabled = false; }
@@ -141,7 +142,7 @@ async function registerPage(me, rooms) {
   show(h('div', { class: 'card' }, h('h2', {}, 'ลงทะเบียนครู'),
     me.status === 'pending' && me.name ? h('p', { class: 'ok' }, 'ส่งคำขอไว้แล้ว กำลังรออนุมัติ') : h('p', { class: 'muted' }, 'สำหรับครูเท่านั้น ผู้ดูแลระบบจะตรวจสอบก่อนอนุมัติ'),
     h('label', {}, 'ชื่อ-นามสกุล'), name,
-    h('label', {}, 'ห้องที่เป็นครูที่ปรึกษา (ถ้ามี)'), h('div', { class: 'chips' }, boxes), btn, msg));
+    h('label', {}, 'ห้องที่เป็นครูที่ปรึกษา (เลือกได้ 1 ห้อง)'), h('div', { class: 'chips' }, boxes), btn, msg));
 }
 
 /* ---------- รายงานวันนี้ / ดูย้อนหลัง ---------- */
@@ -232,7 +233,7 @@ function checkinPage(info) {
   state.page = 'checkin';
   if (!info.rooms.length) return show(h('div', { class: 'card center' }, h('h2', {}, 'เช็คชื่อ'),
     h('p', {}, 'คุณยังไม่ได้รับสิทธิ์เช็คชื่อห้องใด'), h('p', { class: 'muted' }, 'แจ้งผู้ดูแลระบบให้กำหนดห้องที่คุณเช็คชื่อได้')));
-  if (info.rooms.length === 1) return rosterPage(info.rooms[0], false).catch(fail);
+  if (info.rooms.length === 1) { const pre = info.roster; info.roster = null; return rosterPage(info.rooms[0], false, pre).catch(fail); }
   state.view = 'main';
   show(h('h1', { class: 'page' }, 'เช็คชื่อ'), holidayNote(info.schoolDay),
     h('div', { class: 'card rooms' }, h('h2', {}, 'เลือกห้อง'),
@@ -241,11 +242,11 @@ function checkinPage(info) {
 const holidayNote = schoolDay => schoolDay ? null
   : h('div', { class: 'alert amber' }, 'วันนี้ไม่ใช่วันเรียนตามปฏิทินโรงเรียน — ถ้ามีเรียนชดเชยก็ส่งได้ตามปกติ');
 
-async function rosterPage(room, canBack) {
+async function rosterPage(room, canBack, preloaded) {
   state.view = 'room';
   if (canBack) history.pushState({ room: room.roomId }, '');
-  show(h('div', { class: 'center muted' }, 'กำลังโหลดรายชื่อ ' + room.nameTh + '…'));
-  const R = await call('roster', { roomId: room.roomId });
+  if (!preloaded) show(h('div', { class: 'center muted' }, 'กำลังโหลดรายชื่อ ' + room.nameTh + '…'));
+  const R = preloaded || await call('roster', { roomId: room.roomId });
   const pick = Object.fromEntries(R.students.map(s => [s.studentId, s.status]));
   let requestId = newRequestId();
   const bar = h('button', { class: 'btn primary' });
