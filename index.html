@@ -45,7 +45,7 @@
 </head>
 <body>
 <header><b>KKW3 Student Report</b><small id="school"></small></header>
-<main id="app"><div class="center muted">กำลังเปิด…</div></main>
+<main id="app" data-v="4"><div class="center muted">กำลังเปิด…</div></main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="config.js"></script>
 <script>
@@ -105,7 +105,7 @@ async function start() {
 
 async function refresh(btn) {
   btn.disabled = true; btn.textContent = 'กำลังอัปเดต…';
-  const boot = await call('boot');
+  const boot = await call('boot', { fresh: true });
   if (boot.me.status !== 'approved') return location.reload();
   state.report = boot.report; state.stale = false;
   try { localStorage.setItem(CACHE_KEY, JSON.stringify(boot.report)); } catch (e) { /* */ }
@@ -143,7 +143,7 @@ function renderReport() {
   const upd = h('button', { class: 'btn', on: { click: e => refresh(e.target).catch(fail) } }, 'อัปเดต');
   show(tabs,
     h('div', { class: 'muted', style: 'display:flex;justify-content:space-between;align-items:center;margin:0 4px 10px' },
-      state.stale ? 'ข้อมูลล่าสุดที่เคยโหลด · กำลังอัปเดต…' : 'ข้อมูลวันที่ ' + rep.date, state.stale ? null : upd),
+      state.stale ? 'ข้อมูลล่าสุดที่เคยโหลด · กำลังอัปเดต…' : 'ข้อมูล ' + rep.date + (rep.time ? ' เวลา ' + rep.time : ''), state.stale ? null : upd),
     h('div', { class: 'card' }, h('h2', {}, 'แจ้งเตือน'),
       rep.alerts.length ? rep.alerts.map(a => h('div', { class: 'alert ' + a.level }, a.text)) : h('div', { class: 'ok' }, 'ทุกอย่างเรียบร้อย')),
     h('div', { class: 'card' }, h('h2', {}, 'วันนี้ · เช็คชื่อแล้ว ' + s.done + '/' + s.rooms + ' ห้อง'),
