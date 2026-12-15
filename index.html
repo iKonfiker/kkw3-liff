@@ -155,20 +155,33 @@ function renderReport() {
           : h('span', { class: 'tag s-ขาด' }, 'ยังไม่เช็คชื่อ')))));
 }
 
+// ปุ่มย้อนกลับของมือถือ/ไลน์: กลับหน้ารายงานทันทีโดยไม่โหลดหน้าใหม่
+window.addEventListener('popstate', () => { if (state.report && state.view === 'room') renderReport(); });
+
+const dayCache = {}; // roomId|date → รายชื่อ (จำไว้ระหว่างเปิดหน้านี้)
+function dayTable(rows) {
+  return rows.length ? h('table', {}, h('tr', {}, h('th', {}, 'เลขที่'), h('th', {}, 'ชื่อ'), h('th', {}, 'สถานะ')),
+    rows.map(x => h('tr', {}, h('td', {}, String(x.number)), h('td', {}, x.name), h('td', {}, h('span', { class: 'tag s-' + x.status }, x.status)))))
+    : h('p', { class: 'muted' }, 'ยังไม่มีการเช็คชื่อวันนี้');
+}
+
 async function roomPage(r) {
   state.view = 'room';
+  history.pushState({ room: r.roomId }, '');
   const date = h('input', { type: 'date', value: today() });
-  const body = h('div');
+  const body = h('div'), note = h('p', { class: 'muted' });
   const load = async () => {
-    body.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลด…'));
-    const d = await call('day', { args: { roomId: r.roomId, date: date.value } });
-    body.replaceChildren(d.rows.length ? h('table', {}, h('tr', {}, h('th', {}, 'เลขที่'), h('th', {}, 'ชื่อ'), h('th', {}, 'สถานะ')),
-      d.rows.map(x => h('tr', {}, h('td', {}, String(x.number)), h('td', {}, x.name), h('td', {}, h('span', { class: 'tag s-' + x.status }, x.status)))))
-      : h('p', { class: 'muted' }, 'ยังไม่มีการเช็คชื่อวันนี้'));
+    const key = r.roomId + '|' + date.value, d0 = date.value;
+    if (dayCache[key]) { body.replaceChildren(dayTable(dayCache[key])); note.textContent = 'กำลังอัปเดต…'; }
+    else { body.replaceChildren(h('p', { class: 'muted' }, 'กำลังโหลด…')); note.textContent = ''; }
+    const d = await call('day', { args: { roomId: r.roomId, date: d0 } });
+    dayCache[key] = d.rows;
+    if (state.view !== 'room' || date.value !== d0) return; // ออกไปแล้ว/เปลี่ยนวันแล้ว
+    body.replaceChildren(dayTable(d.rows)); note.textContent = '';
   };
   date.addEventListener('change', () => load().catch(fail));
-  show(h('button', { class: 'btn', on: { click: () => renderReport() } }, '‹ กลับ'),
-    h('div', { class: 'card' }, h('h2', {}, r.nameTh || r.roomId), h('label', {}, 'วันที่'), date, body));
+  show(h('button', { class: 'btn', on: { click: () => history.back() } }, '‹ กลับ'),
+    h('div', { class: 'card' }, h('h2', {}, r.nameTh || r.roomId), h('label', {}, 'วันที่'), date, note, body));
   await load();
 }
 
