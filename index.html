@@ -53,6 +53,7 @@ h1.page{font-size:20px;margin:4px 4px 2px;color:#1E40AF}
   .bar { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); }
   .bar .btn.primary { margin-top: 0; }
   .pf-photo { width: 110px; height: 138px; flex: none; border-radius: 12px; background: var(--bg); object-fit: cover; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; flex: none; }
+  .pf-photo.big { width: 100%; height: auto; max-height: 75vh; object-fit: contain; }
   .pf dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px; margin: 12px 0 0; } .pf dt { color: var(--muted); } .pf dd { margin: 0; font-weight: 500; }
   .pf a { color: var(--primary); }
   .sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
@@ -387,7 +388,7 @@ function profilePage(studentId, noPush) {
   if (!v) return;
   if (!noPush) history.pushState({ s: studentId }, '');
   state.view = 'room';
-  const img = h('img', { class: 'pf-photo', src: v.thumb || SILHOUETTE, alt: v.name });
+  const img = h('img', { class: 'pf-photo', src: v.thumb || SILHOUETTE, alt: v.name, on: { click: () => { img.classList.toggle('big'); img.parentElement.style.flexDirection = img.classList.contains('big') ? 'column' : ''; } } });
   if (v.hasPhoto) call('profilePhoto', { studentId }).then(p => { if (p.dataUrl) img.src = p.dataUrl; }).catch(() => {});
   show(h('div', { class: 'card pf' },
     h('div', { style: 'display:flex;gap:14px;align-items:center' }, img,
@@ -405,13 +406,21 @@ function profilePage(studentId, noPush) {
     h('button', { class: 'btn', style: 'width:100%;margin-top:8px', on: { click: () => history.back() } }, '‹ กลับรายชื่อ')));
 }
 
-/** รูปเต็ม (ด้านยาว 480px) + รูปย่อสำหรับกริด (144px) */
+/** รูปใหญ่สำหรับกล่องประวัติ + รูปย่อสำหรับกริด */
 function shrinkPhoto(file) {
   return new Promise((ok, bad) => {
-    const im = new Image();
-    const draw = (max, q) => { const k = Math.min(1, max / Math.max(im.width, im.height)); const c = document.createElement('canvas');
-      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
-    im.onload = () => { const out = { full: draw(480, 0.8), thumb: draw(144, 0.7) }; URL.revokeObjectURL(im.src); ok(out); };
+    const im = new Image(), IM = im;
+    // รูปใหญ่: ด้านยาว 900px (ลดคุณภาพเองถ้าเกิน 280KB) · รูปย่อ: ตัดกลางสัดส่วน 4:5 ขนาด 240×300 (ชัดบนจอมือถือความละเอียดสูง)
+    const full = () => { const k = Math.min(1, 900 / Math.max(IM.width, IM.height)); const c = document.createElement('canvas');
+      c.width = Math.round(IM.width * k); c.height = Math.round(IM.height * k); c.getContext('2d').drawImage(IM, 0, 0, c.width, c.height);
+      for (const q of [0.82, 0.72, 0.6, 0.5]) { const u = c.toDataURL('image/jpeg', q); if (u.length * 0.75 < 280 * 1024) return u; }
+      return c.toDataURL('image/jpeg', 0.4); };
+    const thumb = () => { const W = 240, H = 300, r = Math.max(W / IM.width, H / IM.height), sw = W / r, sh = H / r;
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      c.getContext('2d').drawImage(IM, (IM.width - sw) / 2, (IM.height - sh) / 2, sw, sh, 0, 0, W, H);
+      for (const q of [0.75, 0.65, 0.55]) { const u = c.toDataURL('image/jpeg', q); if (u.length < 29000) return u; }
+      return c.toDataURL('image/jpeg', 0.45); };
+    im.onload = () => { const out = { full: full(), thumb: thumb() }; URL.revokeObjectURL(im.src); ok(out); };
     im.onerror = () => bad(new Error('เปิดรูปนี้ไม่ได้'));
     im.src = URL.createObjectURL(file);
   });
