@@ -44,8 +44,13 @@
 h1.page{font-size:20px;margin:4px 4px 2px;color:#1E40AF}
   .stu { padding: 10px 0; border-bottom: 1px solid var(--line); }
   .stu .nm { display: flex; gap: 8px; margin-bottom: 6px; align-items: center; }
-  .cthumb { width: 40px; height: 50px; border-radius: 8px; object-fit: cover; background: var(--bg); flex: none; transition: width .15s, height .15s; }
-  .cthumb.big { width: 120px; height: 150px; } .stu .no { color: var(--muted); min-width: 26px; }
+  /* แถวเช็คชื่อ: รูปซ้ายสูงเต็มแถว · ชื่อ + ปุ่มสถานะอยู่ขวา */
+  .stu.face { display: grid; grid-template-columns: 76px 1fr; gap: 0 10px; align-items: center; }
+  .stu.face .cthumb { grid-row: 1 / span 2; width: 76px; height: 95px; border-radius: 10px; object-fit: cover; background: var(--bg); cursor: zoom-in; }
+  .stu.face .nm { margin-bottom: 6px; }
+  .stu.face .seg { gap: 4px; } .stu.face .seg button { min-height: 40px; padding: 0; }
+  .zoom { position: fixed; inset: 0; z-index: 20; background: rgba(15,23,42,.85); display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .zoom img { max-width: 100%; max-height: 85vh; border-radius: 14px; } .stu .no { color: var(--muted); min-width: 26px; }
   .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .seg button { min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 600; color: var(--muted); }
   .seg button.on.s-มา { background: var(--ma); color: #fff; border-color: var(--ma); }
@@ -69,7 +74,7 @@ h1.page{font-size:20px;margin:4px 4px 2px;color:#1E40AF}
 </head>
 <body>
 <header><b>KKW3 Student Report</b><small id="school"></small></header>
-<main id="app" data-v="11"><div class="center muted">กำลังเปิด…</div></main>
+<main id="app" data-v="12"><div class="center muted">กำลังเปิด…</div></main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="config.js"></script>
 <script>
@@ -281,6 +286,12 @@ const holidayNote = schoolDay => schoolDay ? null
   : h('div', { class: 'alert amber' }, 'วันนี้ไม่ใช่วันเรียนตามปฏิทินโรงเรียน — ถ้ามีเรียนชดเชยก็ส่งได้ตามปกติ');
 
 const PHOTO_KEY = 'kkw3-faces:';
+/** แตะรูปในหน้าเช็คชื่อ = ดูรูปใหญ่ แตะที่ไหนก็ได้เพื่อปิด */
+function zoomFace(src) {
+  if (!src || src === SILHOUETTE) return;
+  const z = h('div', { class: 'zoom', on: { click: () => z.remove() } }, h('img', { src }));
+  document.body.append(z);
+}
 async function rosterPage(room, canBack, preloaded) {
   state.view = 'room';
   if (canBack) history.pushState({ room: room.roomId }, '');
@@ -307,9 +318,9 @@ async function rosterPage(room, canBack, preloaded) {
       btns.forEach(b => b.classList.toggle('on', b.textContent === v));
       paint();
     } } }, v));
-    const face = h('img', { class: 'cthumb', src: photos[st.studentId] || SILHOUETTE, alt: '', on: { click: () => face.classList.toggle('big') } });
+    const face = h('img', { class: 'cthumb', src: photos[st.studentId] || SILHOUETTE, alt: '', on: { click: () => zoomFace(face.src) } });
     faces[st.studentId] = face;
-    return h('div', { class: 'stu' }, h('div', { class: 'nm' }, face, h('span', { class: 'no' }, String(st.number)), h('span', {}, st.name)), h('div', { class: 'seg' }, btns));
+    return h('div', { class: 'stu face' }, face, h('div', { class: 'nm' }, h('span', { class: 'no' }, String(st.number)), h('span', {}, st.name)), h('div', { class: 'seg' }, btns));
   });
   // รูปหน้า: ใช้ที่จำไว้ในเครื่องก่อน แล้วดึงล่าสุดตามมา (ไม่ขวางการเช็คชื่อ)
   call('rosterPhotos', { roomId: R.roomId }).then(p => {
