@@ -43,7 +43,9 @@
   .center { text-align: center; padding: 40px 10px; }
 h1.page{font-size:20px;margin:4px 4px 2px;color:#1E40AF}
   .stu { padding: 10px 0; border-bottom: 1px solid var(--line); }
-  .stu .nm { display: flex; gap: 8px; margin-bottom: 6px; } .stu .no { color: var(--muted); min-width: 26px; }
+  .stu .nm { display: flex; gap: 8px; margin-bottom: 6px; align-items: center; }
+  .cthumb { width: 40px; height: 50px; border-radius: 8px; object-fit: cover; background: var(--bg); flex: none; transition: width .15s, height .15s; }
+  .cthumb.big { width: 120px; height: 150px; } .stu .no { color: var(--muted); min-width: 26px; }
   .seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .seg button { min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 600; color: var(--muted); }
   .seg button.on.s-มา { background: var(--ma); color: #fff; border-color: var(--ma); }
@@ -67,7 +69,7 @@ h1.page{font-size:20px;margin:4px 4px 2px;color:#1E40AF}
 </head>
 <body>
 <header><b>KKW3 Student Report</b><small id="school"></small></header>
-<main id="app" data-v="9"><div class="center muted">กำลังเปิด…</div></main>
+<main id="app" data-v="10"><div class="center muted">กำลังเปิด…</div></main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="config.js"></script>
 <script>
@@ -119,7 +121,7 @@ async function start() {
   else show(h('div', { class: 'center muted' }, 'กำลังโหลดข้อมูล…'));
   const boot = await call('boot', { page });
   const me = boot.me;
-  if (me.status !== 'approved') { localStorage.removeItem(CACHE_KEY); localStorage.removeItem(STU_KEY); }
+  if (me.status !== 'approved') Object.keys(localStorage).filter(k => k.startsWith('kkw3-')).forEach(k => localStorage.removeItem(k));
   if (me.status === 'blocked') return show(h('div', { class: 'card center' }, 'บัญชีนี้ถูกระงับการใช้งาน'));
   if (me.status !== 'approved') return registerPage(me, boot.rooms);
   if (boot.report) try { localStorage.setItem(CACHE_KEY, JSON.stringify(boot.report)); } catch (e) { /* เต็มก็ไม่เป็นไร */ }
@@ -258,12 +260,15 @@ function checkinPage(info) {
 const holidayNote = schoolDay => schoolDay ? null
   : h('div', { class: 'alert amber' }, 'วันนี้ไม่ใช่วันเรียนตามปฏิทินโรงเรียน — ถ้ามีเรียนชดเชยก็ส่งได้ตามปกติ');
 
+const PHOTO_KEY = 'kkw3-faces:';
 async function rosterPage(room, canBack, preloaded) {
   state.view = 'room';
   if (canBack) history.pushState({ room: room.roomId }, '');
   if (!preloaded) show(h('div', { class: 'center muted' }, 'กำลังโหลดรายชื่อ ' + room.nameTh + '…'));
   const R = preloaded || await call('roster', { roomId: room.roomId });
   const pick = Object.fromEntries(R.students.map(s => [s.studentId, s.status]));
+  let photos = {}; const faces = {};
+  try { photos = JSON.parse(localStorage.getItem(PHOTO_KEY + R.roomId) || '{}'); } catch (e) { photos = {}; }
   let requestId = newRequestId();
   const bar = h('button', { class: 'btn primary' });
   const summary = () => {
@@ -281,8 +286,15 @@ async function rosterPage(room, canBack, preloaded) {
       btns.forEach(b => b.classList.toggle('on', b.textContent === v));
       paint();
     } } }, v));
-    return h('div', { class: 'stu' }, h('div', { class: 'nm' }, h('span', { class: 'no' }, String(st.number)), h('span', {}, st.name)), h('div', { class: 'seg' }, btns));
+    const face = h('img', { class: 'cthumb', src: photos[st.studentId] || SILHOUETTE, alt: '', on: { click: () => face.classList.toggle('big') } });
+    faces[st.studentId] = face;
+    return h('div', { class: 'stu' }, h('div', { class: 'nm' }, face, h('span', { class: 'no' }, String(st.number)), h('span', {}, st.name)), h('div', { class: 'seg' }, btns));
   });
+  // รูปหน้า: ใช้ที่จำไว้ในเครื่องก่อน แล้วดึงล่าสุดตามมา (ไม่ขวางการเช็คชื่อ)
+  call('rosterPhotos', { roomId: R.roomId }).then(p => {
+    Object.entries(p).forEach(([id, src]) => { if (faces[id]) faces[id].src = src; });
+    try { localStorage.setItem(PHOTO_KEY + R.roomId, JSON.stringify(p)); } catch (e) { /* เต็มก็ไม่เป็นไร */ }
+  }).catch(() => {});
   const allPresent = h('button', { class: 'btn', on: { click: () => {
     R.students.forEach(st => { pick[st.studentId] = 'มา'; });
     rows.forEach(r => r.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.textContent === 'มา')));
