@@ -52,15 +52,21 @@ h1.page{font-size:20px;margin:4px 4px 2px;color:#1E40AF}
   .seg button.on.s-ขาด { background: var(--khad); color: #fff; border-color: var(--khad); }
   .bar { position: sticky; bottom: 0; background: var(--bg); padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); }
   .bar .btn.primary { margin-top: 0; }
-  .pf-photo { width: 110px; height: 138px; border-radius: 12px; background: var(--bg); object-fit: cover; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; flex: none; }
+  .pf-photo { width: 110px; height: 138px; flex: none; border-radius: 12px; background: var(--bg); object-fit: cover; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; flex: none; }
   .pf dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px; margin: 12px 0 0; } .pf dt { color: var(--muted); } .pf dd { margin: 0; font-weight: 500; }
   .pf a { color: var(--primary); }
+  .sgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+  .scard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px 8px; border: 0; border-radius: 12px;
+    background: #fff; box-shadow: 0 1px 3px rgba(15,23,42,.08); font: inherit; color: var(--fg); cursor: pointer; }
+  .scard img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 9px; background: var(--bg); }
+  .scard .sno { position: absolute; top: 10px; left: 10px; background: rgba(15,23,42,.6); color: #fff; font-size: 12px; border-radius: 999px; padding: 0 7px; }
+  .scard .snm { font-size: 13px; line-height: 1.3; text-align: center; }
   textarea { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
 </style>
 </head>
 <body>
 <header><b>KKW3 Student Report</b><small id="school"></small></header>
-<main id="app" data-v="8"><div class="center muted">กำลังเปิด…</div></main>
+<main id="app" data-v="9"><div class="center muted">กำลังเปิด…</div></main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="config.js"></script>
 <script>
@@ -106,16 +112,18 @@ async function start() {
   state.page = page;
   // ระหว่างรอข้อมูลใหม่ แสดงข้อมูลล่าสุดที่เคยโหลดไว้ในเครื่องก่อน
   const old = page !== 'checkin' && page !== 'students' && cached();
-  if (old) { state.report = old; state.stale = true; renderPage(); }
+  const oldStu = page === 'students' && stuCached();
+  if (oldStu) studentsPage(oldStu, true);
+  else if (old) { state.report = old; state.stale = true; renderPage(); }
   else show(h('div', { class: 'center muted' }, 'กำลังโหลดข้อมูล…'));
   const boot = await call('boot', { page });
   const me = boot.me;
-  if (me.status !== 'approved') localStorage.removeItem(CACHE_KEY);
+  if (me.status !== 'approved') { localStorage.removeItem(CACHE_KEY); localStorage.removeItem(STU_KEY); }
   if (me.status === 'blocked') return show(h('div', { class: 'card center' }, 'บัญชีนี้ถูกระงับการใช้งาน'));
   if (me.status !== 'approved') return registerPage(me, boot.rooms);
   if (boot.report) try { localStorage.setItem(CACHE_KEY, JSON.stringify(boot.report)); } catch (e) { /* เต็มก็ไม่เป็นไร */ }
   if (page === 'checkin') return checkinPage(boot.checkin);
-  if (page === 'students') return studentsPage(boot.students);
+  if (page === 'students') { if (state.view === 'main' || !stu) studentsPage(boot.students); else stu = boot.students; return; }
   state.report = boot.report; state.stale = false;
   if (state.view !== 'room') renderPage(); // ถ้าครูแตะเข้าห้องไปแล้ว ไม่ดึงกลับ
 }
@@ -342,53 +350,68 @@ async function openPdf(btn, month, roomId) {
 
 start().catch(fail);
 
-/* ---------- นักเรียน (ข้อมูลฉุกเฉิน · ตำแหน่งบ้าน) ---------- */
+/* ---------- นักเรียน (ข้อมูลฉุกเฉิน · ตำแหน่งบ้าน) ----------
+   รายชื่อมาครั้งเดียวพร้อมข้อมูลทุกคน + รูปย่อ → แตะแล้วเปิดทันที (รูปเต็มโหลดตามมา) · จำไว้ในเครื่อง เปิดครั้งต่อไปขึ้นทันที */
 let stu = null;
+const STU_KEY = 'kkw3-students';
+const SILHOUETTE = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 100"><rect width="80" height="100" fill="#DBEAFE"/><circle cx="40" cy="38" r="17" fill="#93C5FD"/><path d="M10 100c2-22 14-34 30-34s28 12 30 34z" fill="#93C5FD"/></svg>');
 const telLink = v => v ? h('a', { href: 'tel:' + v }, v) : h('span', { class: 'muted' }, '—');
-function studentsPage(data) {
+const stuSave = () => { try { localStorage.setItem(STU_KEY, JSON.stringify(stu)); } catch (e) { /* เต็มก็ไม่เป็นไร */ } };
+const stuCached = () => { try { return JSON.parse(localStorage.getItem(STU_KEY) || 'null'); } catch (e) { return null; } };
+
+/** รูปที่อัปโหลดก่อนมีรูปย่อ: โหลดรูปเต็มมาแสดงแทน (ครั้งเดียว) */
+function oldPhoto(s, img) {
+  if (s.hasPhoto && !s.thumb) call('profilePhoto', { studentId: s.studentId }).then(p => { if (p.dataUrl) { img.src = p.dataUrl; s.thumb = p.dataUrl; } }).catch(() => {});
+  return img;
+}
+function studentsPage(data, stale) {
   stu = data; state.page = 'students'; state.view = 'main';
+  if (!stale) stuSave();
   if (!data.room) return show(h('div', { class: 'card center' }, h('h2', {}, 'นักเรียน'),
     h('p', {}, 'คุณยังไม่ได้เป็นครูที่ปรึกษาห้องใด'), h('p', { class: 'muted' }, 'แจ้งผู้ดูแลระบบให้กำหนดห้องของคุณ')));
   const q = h('input', { placeholder: 'ค้นหาชื่อ หรือ รหัส' });
-  const list = h('div', { class: 'card rooms' });
-  const draw = () => list.replaceChildren(...data.students.filter(s => !q.value.trim() || (s.name + s.studentId).includes(q.value.trim()))
-    .map(s => h('div', { class: 'r', on: { click: () => profilePage(s.studentId).catch(fail) } },
-      h('span', {}, h('span', { class: 'muted' }, s.number + '. '), s.name),
-      h('span', { class: 'muted' }, (s.hasPhoto ? '📷' : '') + (s.hasHome ? ' 🏠' : '') + ' ›'))));
+  const grid = h('div', { class: 'sgrid' });
+  const draw = () => grid.replaceChildren(...data.students.filter(s => !q.value.trim() || (s.name + s.studentId).includes(q.value.trim()))
+    .map(s => h('button', { class: 'scard', on: { click: () => profilePage(s.studentId) } },
+      oldPhoto(s, h('img', { src: s.thumb || SILHOUETTE, alt: '', loading: 'lazy' })),
+      h('span', { class: 'sno' }, s.number), h('span', { class: 'snm' }, s.name.replace(/^(ด\.ช\.|ด\.ญ\.|นาย|นางสาว|น\.ส\.)/, '')))));
   q.addEventListener('input', draw); draw();
-  show(h('h1', { class: 'page' }, 'นักเรียน ' + data.room.nameTh), h('div', { class: 'muted', style: 'margin:0 4px 10px' }, data.students.length + ' คน · แตะชื่อเพื่อดูข้อมูล'), q,
-    h('div', { style: 'height:10px' }), list);
+  show(h('h1', { class: 'page' }, 'นักเรียน ' + data.room.nameTh),
+    h('div', { class: 'muted', style: 'margin:0 4px 10px' }, stale ? 'ข้อมูลที่เคยโหลด · กำลังอัปเดต…' : data.students.length + ' คน · แตะรูปเพื่อดูข้อมูล'), q,
+    h('div', { style: 'height:10px' }), grid);
 }
 window.addEventListener('popstate', () => { if (state.page === 'students' && stu) studentsPage(stu); });
 
-async function profilePage(studentId, noPush) {
+function profilePage(studentId, noPush) {
+  const v = stu.students.find(s => s.studentId === studentId);
+  if (!v) return;
   if (!noPush) history.pushState({ s: studentId }, '');
   state.view = 'room';
-  show(h('div', { class: 'center muted' }, 'กำลังโหลด…'));
-  const v = await call('profile', { studentId });
-  const img = h('div', { class: 'pf-photo' }, v.hasPhoto ? 'กำลังโหลดรูป…' : 'ไม่มีรูป');
-  if (v.hasPhoto) call('profilePhoto', { studentId }).then(p => { if (p.dataUrl) img.replaceWith(h('img', { class: 'pf-photo', src: p.dataUrl, alt: v.name })); }).catch(() => {});
+  const img = h('img', { class: 'pf-photo', src: v.thumb || SILHOUETTE, alt: v.name });
+  if (v.hasPhoto) call('profilePhoto', { studentId }).then(p => { if (p.dataUrl) img.src = p.dataUrl; }).catch(() => {});
   show(h('div', { class: 'card pf' },
     h('div', { style: 'display:flex;gap:14px;align-items:center' }, img,
       h('div', {}, h('h2', { style: 'margin:0' }, v.name), h('div', { class: 'muted' }, 'รหัส ' + v.studentId + ' · เลขที่ ' + v.number),
-        h('div', { class: 'counts', style: 'margin-top:8px;gap:4px' }, STATUSES.map(k => h('div', { class: 'count s-' + k, style: 'padding:4px 0' }, h('b', { style: 'font-size:15px' }, v.att[k]), k))))),
+        h('div', { class: 'counts', style: 'margin-top:8px;gap:4px' }, STATUSES.map(k => h('div', { class: 'count s-' + k, style: 'padding:4px 0' }, h('b', { style: 'font-size:15px' }, v.att[k]), k))),
+        h('div', { class: 'muted', style: 'font-size:12px' }, 'ภาคเรียนนี้'))),
     h('dl', {},
       h('dt', {}, 'เบอร์นักเรียน'), h('dd', {}, telLink(v.phone)),
       h('dt', {}, 'ผู้ปกครอง'), h('dd', {}, v.parentName || '—'),
       h('dt', {}, 'เบอร์ผู้ปกครอง'), h('dd', {}, telLink(v.parentPhone)),
       h('dt', {}, 'ตำแหน่งบ้าน'), h('dd', {}, v.lat !== '' ? h('a', { href: 'https://www.google.com/maps/dir/?api=1&destination=' + v.lat + ',' + v.lng, target: '_blank' }, 'นำทางด้วย Google Maps') : '—'),
       h('dt', {}, 'ที่อยู่'), h('dd', {}, v.homeNote || '—')),
-    v.updatedAt ? h('p', { class: 'muted' }, 'แก้ไขล่าสุด ' + v.updatedAt) : null,
+    v.updatedAt ? h('p', { class: 'muted' }, 'แก้ไขล่าสุด ' + v.updatedAt + (v.updatedByName ? ' โดย ' + v.updatedByName : '')) : null,
     v.canEdit ? h('button', { class: 'btn primary', on: { click: () => profileEdit(v) } }, 'แก้ไขข้อมูล') : null,
     h('button', { class: 'btn', style: 'width:100%;margin-top:8px', on: { click: () => history.back() } }, '‹ กลับรายชื่อ')));
 }
 
+/** รูปเต็ม (ด้านยาว 480px) + รูปย่อสำหรับกริด (144px) */
 function shrinkPhoto(file) {
   return new Promise((ok, bad) => {
     const im = new Image();
-    im.onload = () => { const k = Math.min(1, 480 / Math.max(im.width, im.height)); const c = document.createElement('canvas');
-      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(im.src); ok(c.toDataURL('image/jpeg', 0.8)); };
+    const draw = (max, q) => { const k = Math.min(1, max / Math.max(im.width, im.height)); const c = document.createElement('canvas');
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
+    im.onload = () => { const out = { full: draw(480, 0.8), thumb: draw(144, 0.7) }; URL.revokeObjectURL(im.src); ok(out); };
     im.onerror = () => bad(new Error('เปิดรูปนี้ไม่ได้'));
     im.src = URL.createObjectURL(file);
   });
@@ -398,28 +421,29 @@ function profileEdit(v) {
   const inp = (val, ph, type) => h('input', { value: val || '', placeholder: ph || '', type: type || 'text' });
   const f = { phone: inp(v.phone, '08xxxxxxxx', 'tel'), parentName: inp(v.parentName, 'เช่น นางสมศรี ใจดี'), parentPhone: inp(v.parentPhone, '08xxxxxxxx', 'tel'),
     location: inp(v.lat !== '' ? v.lat + ', ' + v.lng : '', 'วางลิงก์ Google Maps'), homeNote: h('textarea', { rows: 2, placeholder: 'บ้านเลขที่ หมู่ ตำบล จุดสังเกต' }, v.homeNote || '') };
-  let photo = '';
+  let photo = null;
   const prev = h('div');
+  const msg = h('p', { class: 'muted' });
   const pick = h('input', { type: 'file', accept: 'image/*' });
   pick.addEventListener('change', async () => { const file = pick.files[0]; if (!file) return;
-    try { photo = await shrinkPhoto(file); prev.replaceChildren(h('img', { class: 'pf-photo', src: photo, style: 'margin-top:8px' })); } catch (e) { msg.className = 'err'; msg.textContent = e.message; } });
-  const msg = h('p', { class: 'muted' });
+    try { photo = await shrinkPhoto(file); prev.replaceChildren(h('img', { class: 'pf-photo', src: photo.full, style: 'margin-top:8px' })); } catch (e) { msg.className = 'err'; msg.textContent = e.message; } });
+  const hereLabel = '📍 ใช้ตำแหน่งที่ฉันอยู่ตอนนี้';
   const here = h('button', { class: 'btn', style: 'width:100%;margin-top:6px', on: { click: () => {
     if (!navigator.geolocation) { msg.textContent = 'มือถือนี้หาตำแหน่งไม่ได้ — วางลิงก์ Google Maps แทน'; return; }
     here.disabled = true; here.textContent = 'กำลังหาตำแหน่ง…';
-    navigator.geolocation.getCurrentPosition(p => { f.location.value = p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6); here.disabled = false; here.textContent = '📍 ใช้ตำแหน่งที่ฉันอยู่ตอนนี้'; },
-      () => { msg.className = 'err'; msg.textContent = 'หาตำแหน่งไม่ได้ — อนุญาตให้ไลน์เข้าถึงตำแหน่ง หรือวางลิงก์แทน'; here.disabled = false; here.textContent = '📍 ใช้ตำแหน่งที่ฉันอยู่ตอนนี้'; },
+    navigator.geolocation.getCurrentPosition(p => { f.location.value = p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6); here.disabled = false; here.textContent = hereLabel; },
+      () => { msg.className = 'err'; msg.textContent = 'หาตำแหน่งไม่ได้ — อนุญาตให้ไลน์เข้าถึงตำแหน่ง หรือวางลิงก์แทน'; here.disabled = false; here.textContent = hereLabel; },
       { enableHighAccuracy: true, timeout: 15000 });
-  } } }, '📍 ใช้ตำแหน่งที่ฉันอยู่ตอนนี้');
+  } } }, hereLabel);
   const save = h('button', { class: 'btn primary', on: { click: async () => {
     save.disabled = true; msg.className = 'muted'; msg.textContent = 'กำลังบันทึก…';
     try {
-      await call('profileSave', { studentId: v.studentId, profile: { phone: f.phone.value, parentName: f.parentName.value, parentPhone: f.parentPhone.value,
+      let nv = await call('profileSave', { studentId: v.studentId, profile: { phone: f.phone.value, parentName: f.parentName.value, parentPhone: f.parentPhone.value,
         location: f.location.value, homeNote: f.homeNote.value } });
-      if (photo) { msg.textContent = 'กำลังอัปโหลดรูป…'; await call('profileSetPhoto', { studentId: v.studentId, dataUrl: photo }); }
-      const row = stu && stu.students.find(s => s.studentId === v.studentId);
-      if (row) { row.hasPhoto = row.hasPhoto || !!photo; row.hasHome = !!f.location.value.trim(); }
-      await profilePage(v.studentId, true);
+      if (photo) { msg.textContent = 'กำลังอัปโหลดรูป…'; await call('profileSetPhoto', { studentId: v.studentId, dataUrl: photo.full, thumb: photo.thumb });
+        nv = Object.assign(nv, { hasPhoto: true, thumb: photo.thumb }); }
+      Object.assign(v, nv); stuSave();
+      profilePage(v.studentId, true);
     } catch (e) { msg.className = 'err'; msg.textContent = e.message; save.disabled = false; }
   } } }, 'บันทึก');
   show(h('div', { class: 'card' }, h('h2', {}, 'แก้ไข ' + v.name),
@@ -429,7 +453,7 @@ function profileEdit(v) {
     h('label', {}, 'เบอร์ผู้ปกครอง'), f.parentPhone,
     h('label', {}, 'ตำแหน่งบ้าน'), here, f.location,
     h('label', {}, 'ที่อยู่ / จุดสังเกต'), f.homeNote,
-    save, h('button', { class: 'btn', style: 'width:100%;margin-top:8px', on: { click: () => profilePage(v.studentId, true).catch(fail) } }, 'ยกเลิก'), msg));
+    save, h('button', { class: 'btn', style: 'width:100%;margin-top:8px', on: { click: () => profilePage(v.studentId, true) } }, 'ยกเลิก'), msg));
 }
 </script>
 </body>
