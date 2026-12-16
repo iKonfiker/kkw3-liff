@@ -69,13 +69,13 @@ h1.page{font-size:20px;margin:4px 4px 2px;color:#1E40AF}
 </head>
 <body>
 <header><b>KKW3 Student Report</b><small id="school"></small></header>
-<main id="app" data-v="10"><div class="center muted">กำลังเปิด…</div></main>
+<main id="app" data-v="11"><div class="center muted">กำลังเปิด…</div></main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script src="config.js"></script>
 <script>
 const C = window.KKW3;
 const $app = document.getElementById('app');
-document.getElementById('school').textContent = C.SCHOOL;
+document.getElementById('school').textContent = C.SCHOOL + ' · v' + $app.dataset.v;
 
 /** สร้าง element โดยไม่ใช้ innerHTML */
 function h(tag, attrs, ...kids) {
@@ -116,7 +116,10 @@ async function start() {
   // ระหว่างรอข้อมูลใหม่ แสดงข้อมูลล่าสุดที่เคยโหลดไว้ในเครื่องก่อน
   const old = page !== 'checkin' && page !== 'students' && cached();
   const oldStu = page === 'students' && stuCached();
-  if (oldStu) studentsPage(oldStu, true);
+  const oldCi = page === 'checkin' && ciCached();
+  const oldCiRoster = oldCi && oldCi.roster; // checkinPage ใช้แล้วล้าง จึงเก็บไว้เทียบ
+  if (oldCi) checkinPage(oldCi);
+  else if (oldStu) studentsPage(oldStu, true);
   else if (old) { state.report = old; state.stale = true; renderPage(); }
   else show(h('div', { class: 'center muted' }, 'กำลังโหลดข้อมูล…'));
   const boot = await call('boot', { page });
@@ -125,7 +128,12 @@ async function start() {
   if (me.status === 'blocked') return show(h('div', { class: 'card center' }, 'บัญชีนี้ถูกระงับการใช้งาน'));
   if (me.status !== 'approved') return registerPage(me, boot.rooms);
   if (boot.report) try { localStorage.setItem(CACHE_KEY, JSON.stringify(boot.report)); } catch (e) { /* เต็มก็ไม่เป็นไร */ }
-  if (page === 'checkin') return checkinPage(boot.checkin);
+  if (page === 'checkin') {
+    try { localStorage.setItem(CI_KEY, JSON.stringify(boot.checkin)); } catch (e) { /* เต็มก็ไม่เป็นไร */ }
+    // ครูเริ่มกดจากรายชื่อที่จำไว้แล้ว และรายชื่อไม่เปลี่ยน → ไม่ล้างสิ่งที่กดไว้
+    if (oldCiRoster && ciTouched && sameRoster({ roster: oldCiRoster }, boot.checkin)) { ci = boot.checkin; return; }
+    return checkinPage(boot.checkin);
+  }
   if (page === 'students') { if (state.view === 'main' || !stu) studentsPage(boot.students); else stu = boot.students; return; }
   state.report = boot.report; state.stale = false;
   if (state.view !== 'room') renderPage(); // ถ้าครูแตะเข้าห้องไปแล้ว ไม่ดึงกลับ
@@ -243,6 +251,18 @@ function renderHistory() {
 }
 
 /* ---------- เช็คชื่อ ---------- */
+/** รายชื่อเช็คชื่อที่จำไว้ในเครื่อง: แสดงทันทีระหว่างรอเซิร์ฟเวอร์ (คนละวัน = เริ่มที่ 'มา' ทุกคน) */
+const CI_KEY = 'kkw3-checkin';
+let ciTouched = false;
+function ciCached() {
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem(CI_KEY) || 'null'); } catch (e) { c = null; }
+  if (!c || !c.rooms || !c.rooms.length) return null;
+  if (c.roster && c.roster.date !== today()) { c.roster.students.forEach(s => { s.status = 'มา'; }); c.roster.rev = 0; c.roster.date = today(); }
+  return c;
+}
+const sameRoster = (a, b) => !!(a.roster && b.roster) && a.roster.roomId === b.roster.roomId &&
+  a.roster.students.map(s => s.studentId).join() === b.roster.students.map(s => s.studentId).join() && a.roster.rev === b.roster.rev;
 const newRequestId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 let ci = null; // { rooms, schoolDay, date }
 
@@ -267,6 +287,7 @@ async function rosterPage(room, canBack, preloaded) {
   if (!preloaded) show(h('div', { class: 'center muted' }, 'กำลังโหลดรายชื่อ ' + room.nameTh + '…'));
   const R = preloaded || await call('roster', { roomId: room.roomId });
   const pick = Object.fromEntries(R.students.map(s => [s.studentId, s.status]));
+  ciTouched = false;
   let photos = {}; const faces = {};
   try { photos = JSON.parse(localStorage.getItem(PHOTO_KEY + R.roomId) || '{}'); } catch (e) { photos = {}; }
   let requestId = newRequestId();
@@ -282,7 +303,7 @@ async function rosterPage(room, canBack, preloaded) {
   };
   const rows = R.students.map(st => {
     const btns = STATUSES.map(v => h('button', { type: 'button', class: 's-' + v + (pick[st.studentId] === v ? ' on' : ''), on: { click: () => {
-      pick[st.studentId] = v;
+      pick[st.studentId] = v; ciTouched = true;
       btns.forEach(b => b.classList.toggle('on', b.textContent === v));
       paint();
     } } }, v));
@@ -296,7 +317,7 @@ async function rosterPage(room, canBack, preloaded) {
     try { localStorage.setItem(PHOTO_KEY + R.roomId, JSON.stringify(p)); } catch (e) { /* เต็มก็ไม่เป็นไร */ }
   }).catch(() => {});
   const allPresent = h('button', { class: 'btn', on: { click: () => {
-    R.students.forEach(st => { pick[st.studentId] = 'มา'; });
+    R.students.forEach(st => { pick[st.studentId] = 'มา'; }); ciTouched = true;
     rows.forEach(r => r.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.textContent === 'มา')));
     paint();
   } } }, 'มาทุกคน');
